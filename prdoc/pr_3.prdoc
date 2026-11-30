@@ -1,0 +1,11 @@
+title: 'wasm-builder: let a wasm runtime link Rust''s `std`'
+doc:
+- audience: Runtime Dev
+  description: |-
+    Setting `WASM_BUILD_WITH_STD=1` builds the runtime for `wasm32-unknown-unknown` and rebuilds
+    `std` from source with the MVP feature set, so a runtime can depend on std-only crates.
+    Needs the `wasm32-unknown-unknown` target and the `rust-src` component. Default behaviour is
+    unchanged.
+crates:
+- name: substrate-wasm-builder
+  bump: minor

@@ -90,6 +90,11 @@
 //!   also be built. This is necessary to make sure the standard library crates only use the exact
 //!   WASM feature set that our executor supports. Enabled by default for RISC-V target and WASM
 //!   target (but only if Rust < 1.84). Disabled by default for WASM target and Rust >= 1.84.
+//! - `WASM_BUILD_WITH_STD` - Set to `1` to let the WASM runtime link Rust's `std`. The runtime is
+//!   then built for `wasm32-unknown-unknown`, as `wasm32v1-none` ships no `std`, and `std` itself
+//!   is rebuilt from source: the precompiled one uses WASM features our executor rejects. This
+//!   needs the `wasm32-unknown-unknown` target and the `rust-src` component. The `std` cargo
+//!   feature of the runtime stays disabled.
 //! - `WASM_BUILD_CARGO_ARGS` - This can take a string as space separated list of `cargo` arguments.
 //!   It was added specifically for the use case of enabling JSON diagnostic messages during the
 //!   build phase, to be used by IDEs that parse them, but it might be useful for other cases too.
@@ -166,6 +171,9 @@ const WASM_BUILD_WORKSPACE_HINT: &str = "WASM_BUILD_WORKSPACE_HINT";
 
 /// Environment variable to set whether we'll build `core`/`alloc`.
 const WASM_BUILD_STD: &str = "WASM_BUILD_STD";
+
+/// Environment variable to let the wasm runtime link Rust's `std`.
+const WASM_BUILD_WITH_STD: &str = "WASM_BUILD_WITH_STD";
 
 /// Environment variable to set additional cargo arguments that might be useful
 /// during the build phase.
@@ -363,6 +371,13 @@ impl CargoCommand {
 		dummy_crate.is_target_installed("wasm32v1-none").unwrap_or(false)
 	}
 
+	/// Returns whether the wasm runtime should be built for `wasm32v1-none`.
+	///
+	/// A runtime linking `std` can't be: that target ships none.
+	fn use_wasm32v1_none_target(&self) -> bool {
+		!wasm_build_with_std() && self.is_wasm32v1_none_target_available()
+	}
+
 	/// Returns whether the `wasm32v1-none` target is available in this version of the toolchain.
 	fn is_wasm32v1_none_target_available(&self) -> bool {
 		// Check if major and minor are greater or equal than 1.84 and that the `wasm32v1-none`
@@ -419,6 +434,11 @@ fn get_bool_environment_variable(name: &str) -> Option<bool> {
 	}
 }
 
+/// Returns whether the wasm runtime links Rust's `std`.
+fn wasm_build_with_std() -> bool {
+	get_bool_environment_variable(WASM_BUILD_WITH_STD).unwrap_or(false)
+}
+
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum RuntimeTarget {
 	Wasm,
@@ -448,7 +468,7 @@ impl RuntimeTarget {
 	fn rustc_target(self, cargo_command: &CargoCommand) -> String {
 		match self {
 			RuntimeTarget::Wasm => {
-				if cargo_command.is_wasm32v1_none_target_available() {
+				if cargo_command.use_wasm32v1_none_target() {
 					"wasm32v1-none".into()
 				} else {
 					"wasm32-unknown-unknown".into()
@@ -467,7 +487,7 @@ impl RuntimeTarget {
 	fn rustc_target_dir(self, cargo_command: &CargoCommand) -> &'static str {
 		match self {
 			RuntimeTarget::Wasm => {
-				if cargo_command.is_wasm32v1_none_target_available() {
+				if cargo_command.use_wasm32v1_none_target() {
 					"wasm32v1-none".into()
 				} else {
 					"wasm32-unknown-unknown".into()
@@ -481,7 +501,7 @@ impl RuntimeTarget {
 	fn rustc_target_build_std(self, cargo_command: &CargoCommand) -> Option<&'static str> {
 		if !crate::get_bool_environment_variable(crate::WASM_BUILD_STD).unwrap_or_else(
 			|| match self {
-				RuntimeTarget::Wasm => !cargo_command.is_wasm32v1_none_target_available(),
+				RuntimeTarget::Wasm => !cargo_command.use_wasm32v1_none_target(),
 				RuntimeTarget::Riscv => true,
 			},
 		) {
@@ -491,8 +511,12 @@ impl RuntimeTarget {
 		// This is a nightly-only flag.
 
 		// We only build `core` and `alloc` crates since wasm-builder disables `std` featue for
-		// runtime. Thus the runtime is `#![no_std]` crate.
+		// runtime. Thus the runtime is `#![no_std]` crate, unless it asked to link `std`.
 
-		Some("build-std=core,alloc")
+		Some(if self == RuntimeTarget::Wasm && wasm_build_with_std() {
+			"build-std=std,panic_abort"
+		} else {
+			"build-std=core,alloc"
+		})
 	}
 }
