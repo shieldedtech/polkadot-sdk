@@ -930,7 +930,7 @@ fn build_bloaty_blob(
 			// Also see:
 			// https://blog.rust-lang.org/2024/09/24/webassembly-targets-change-in-default-target-features.html#disabling-on-by-default-webassembly-proposals
 
-			if !cargo_cmd.is_wasm32v1_none_target_available() {
+			if !cargo_cmd.use_wasm32v1_none_target() {
 				rustflags.push_str("-C target-cpu=mvp ");
 			}
 
@@ -1265,6 +1265,7 @@ fn generate_rerun_if_changed_instructions(
 	println!("cargo:rerun-if-env-changed={}", crate::WASM_TARGET_DIRECTORY);
 	println!("cargo:rerun-if-env-changed={}", crate::WASM_BUILD_TOOLCHAIN);
 	println!("cargo:rerun-if-env-changed={}", crate::WASM_BUILD_STD);
+	println!("cargo:rerun-if-env-changed={}", crate::WASM_BUILD_WITH_STD);
 	println!("cargo:rerun-if-env-changed={}", crate::RUNTIME_TARGET);
 	println!("cargo:rerun-if-env-changed={}", crate::WASM_BUILD_CARGO_ARGS);
 }
